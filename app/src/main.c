@@ -5,6 +5,7 @@
  * Modular multi-heater, multi-sensor thermal controller with PID loops
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -25,7 +26,9 @@ static const struct adc_dt_spec penguin_spec[] = {
 	ADC_DT_SPEC_GET_BY_IDX(DT_ALIAS(penguins), 1),
 };
 
-static void configure_penguins(thermal_config_t *config)
+static const struct adc_dt_spec adc_chip_spec = ADC_DT_SPEC_GET_BY_IDX(DT_ALIAS(penguins), 2);
+
+static void configure_sensors(thermal_config_t *config)
 {
 	static const char *const ids[] = { "sensor-1", "sensor-2" };
 
@@ -43,6 +46,15 @@ static void configure_penguins(thermal_config_t *config)
 		s->driver_data = &penguin_spec[i];
 		s->enabled = true;
 	}
+
+	sensor_config_t *chip = &config->sensors[config->number_of_sensors++];
+
+	strncpy(chip->id, "adc-chip", MAX_ID_LENGTH - 1);
+	chip->type = SENSOR_TYPE_INTERNAL_TEMP;
+	chip->adc_gain = 1;
+	chip->adc_resolution = 24;
+	chip->driver_data = &adc_chip_spec;
+	chip->enabled = true;
 }
 
 LOG_MODULE_REGISTER(main_app, LOG_LEVEL_INF);
@@ -67,6 +79,26 @@ static bool alarm_triggered = false;
 
 /* ========== Sensor Thread ========== */
 
+static void log_temperatures(void)
+{
+    char line[160] = "";
+    size_t len = 0;
+
+    for (int i = 0; i < sensor_manager_get_count() && len < sizeof(line); i++) {
+        const char *id = sensor_manager_get_id_at(i);
+        sensor_reading_t reading;
+
+        if (sensor_manager_get_reading(id, &reading) == 0) {
+            len += snprintf(line + len, sizeof(line) - len, " %s=%.2f C", id,
+                            (double)(reading.temperature_kelvin - 273.15f));
+        } else {
+            len += snprintf(line + len, sizeof(line) - len, " %s=invalid", id);
+        }
+    }
+
+    LOG_INF("Temperatures:%s", line);
+}
+
 void sensor_thread_entry(void *p1, void *p2, void *p3)
 {
     ARG_UNUSED(p1);
@@ -80,6 +112,8 @@ void sensor_thread_entry(void *p1, void *p2, void *p3)
         if (ret != 0) {
             LOG_WRN("Sensor read errors: %d", -ret);
         }
+
+        log_temperatures();
 
         k_sleep(K_MSEC(500));  /* 2 Hz - matches control loop */
     }
@@ -171,7 +205,7 @@ int main(void)
         return -1;
     }
 
-    configure_penguins(g_config);
+    configure_sensors(g_config);
 
     LOG_INF("Configuration loaded:");
     LOG_INF("  Controller ID: %s", g_config->id);

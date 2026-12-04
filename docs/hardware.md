@@ -32,6 +32,11 @@ temperature linearly with α = 0.00385/°C,
 T = (R − 1000 Ω) / 3.85 Ω/°C, which drifts from the PT1000 curve away from
 0 °C.
 
+The AD7124's on-chip sensor is read on channel 2 as `adc-chip` (internal
+2.5 V reference, so the overlay sets `reference-enable`) and converted with
+the datasheet formula T = (code − 0x800000) / 13584 − 272.5 °C. It is in no
+control loop; it reports the board temperature near the ADC.
+
 `zephyr,current-source-pin` packs the excitation into two bytes: the first is
 the IOUT index (bit 3) and current (bits 2:0, 3 = 250 µA), the second the
 output pin.
@@ -54,7 +59,7 @@ Zephyr driver defaults.
 With more than one channel enabled the AD7124 cycles through them, and each
 conversion after a channel switch waits for the SINC4 filter to settle:
 4 / 10 SPS = 400 ms. A pass over N sensors therefore takes 0.4 s × N, about
-1.25 readings per second per sensor with the two Penguins. The sensor thread
+1.2 s for the two Penguins and the chip sensor. The sensor thread
 then sleeps 500 ms before the next pass.
 
 The 10 SPS rate puts the filter notches on multiples of 10 Hz, rejecting both

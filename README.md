@@ -19,6 +19,7 @@ replaced in `app/src/main.c`:
 |---|---|
 | `sensor-1` | Penguin PT1000, AD7124 AIN10/AIN9 |
 | `sensor-2` | Penguin PT1000, AD7124 AIN5/AIN6 |
+| `adc-chip` | AD7124 on-chip temperature sensor, in no loop |
 
 | Heater | Type | Limit |
 |---|---|---|
@@ -64,13 +65,14 @@ give `west init` the URL without `.git`.
 
 ## Talking to it
 
-**Serial:** the ST-LINK's USB port at 115200 baud carries the log and accepts
-commands, one per line: `help`, `loops`, `loop/loop-2/target` to read,
-`loop/loop-2/target 35` to set. It reads serial commands once the network is
+**Serial:** the ST-LINK's USB port at 115200 baud carries the log, with every
+sensor's temperature after each pass (about 1.2 s), and accepts commands, one
+per line: `help`, `loops`, `loop/loop-2/target` to read, `loop/loop-2/target 35`
+to set. It reads serial commands once the network is
 up and prints their responses while it is connected to the broker.
 
 **MQTT:** the broker is set at build time (`CONFIG_COO_MQTT_BROKER_HOSTNAME`
-and `CONFIG_COO_MQTT_BROKER_PORT` in `app/prj.conf`, now `192.168.2.1:1884`);
+and `CONFIG_COO_MQTT_BROKER_PORT` in `app/prj.conf`, now `hispec.caltech.edu:1883`);
 the board takes its address by DHCP. Requests go to
 `cmd/hstempctrl/req/<key>`, responses come back on
 `cmd/hstempctrl/resp/<key>`, and each loop publishes

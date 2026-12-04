@@ -113,13 +113,13 @@ address by DHCP only.
 
 ### 2.2 MQTT Broker Connection
 
-The broker is fixed at build time and must be a numeric IPv4 address: `app/`
-does not enable `CONFIG_DNS_RESOLVER`.
+The broker is fixed at build time. `app/` enables `CONFIG_DNS_RESOLVER`, so it
+can be a hostname, resolved through the DNS server DHCP supplies.
 
 | Parameter                    | Kconfig Option                      | Default                    | `app/prj.conf` |
 |------------------------------|-------------------------------------|----------------------------|----------------|
-| Broker hostname              | `CONFIG_COO_MQTT_BROKER_HOSTNAME`   | `"test.mosquitto.org"`     | `"192.168.2.1"` |
-| Broker port                  | `CONFIG_COO_MQTT_BROKER_PORT`       | `"1883"`                   | `"1884"`       |
+| Broker hostname              | `CONFIG_COO_MQTT_BROKER_HOSTNAME`   | `"test.mosquitto.org"`     | `"hispec.caltech.edu"` |
+| Broker port                  | `CONFIG_COO_MQTT_BROKER_PORT`       | `"1883"`                   | `"1883"`       |
 | Payload buffer size          | `CONFIG_COO_MQTT_PAYLOAD_SIZE`      | `2048`                     | `2048`         |
 
 | Runtime Parameter      | Value                        |
@@ -147,8 +147,8 @@ does not enable `CONFIG_DNS_RESOLVER`.
   "ip": "192.168.1.42",
   "netmask": "255.255.255.0",
   "gateway": "192.168.1.1",
-  "broker": "192.168.2.1",
-  "broker_port": 1884,
+  "broker": "hispec.caltech.edu",
+  "broker_port": 1883,
   "mqtt_connected": true
 }
 ```
@@ -839,8 +839,8 @@ fields. Every error is a JSON object with an `error` string:
 | `CONFIG_COO_NETWORK`                | bool   | `n`                      | `y` (selected by `COO_MQTT`) | Network helper; not called by `app/` |
 | `CONFIG_COO_JSON`                   | bool   | `n`                      | `y`    | JSON helpers                   |
 | `CONFIG_COO_MQTT`                   | bool   | `n`                      | `y`    | Enable MQTT wrapper and command dispatcher |
-| `CONFIG_COO_MQTT_BROKER_HOSTNAME`   | string | `"test.mosquitto.org"`   | `"192.168.2.1"` | Broker address          |
-| `CONFIG_COO_MQTT_BROKER_PORT`       | string | `"1883"`                 | `"1884"` | Broker port                  |
+| `CONFIG_COO_MQTT_BROKER_HOSTNAME`   | string | `"test.mosquitto.org"`   | `"hispec.caltech.edu"` | Broker address          |
+| `CONFIG_COO_MQTT_BROKER_PORT`       | string | `"1883"`                 | `"1883"` | Broker port                  |
 | `CONFIG_COO_MQTT_PAYLOAD_SIZE`      | int    | `2048`                   | `2048` | RX/TX buffer size (bytes)      |
 | `CONFIG_COO_CMD_PAYLOAD_SIZE`       | int    | `512`                    | `512`  | Request/response payload size (bytes) |
 | `CONFIG_COO_CMD_REBOOT`             | bool   | `y`                      | `n` (needs `CONFIG_REBOOT`) | `reboot` built-in |
