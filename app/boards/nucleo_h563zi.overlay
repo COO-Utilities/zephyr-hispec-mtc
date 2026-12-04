@@ -9,7 +9,7 @@
     };
 
     penguins_node: zephyr,user {
-        io-channels = <&ad7124 0>, <&ad7124 1>;
+        io-channels = <&ad7124 0>, <&ad7124 1>, <&ad7124 2>;
     };
 };
 
@@ -24,6 +24,7 @@
         reg = <0>;
         spi-max-frequency = <1000000>;
         active-device = <1>;
+        reference-enable;
         refbuf-enable-mask = <0x3>;
         inbuf-enable-mask = <0x3>;
         #address-cells = <1>;
@@ -50,6 +51,17 @@
             zephyr,input-positive = <AD7124_ADC_AIN5>;
             zephyr,input-negative = <AD7124_ADC_AIN6>;
             zephyr,current-source-pin = [0B 07];
+        };
+
+        /* On-chip temperature sensor */
+        channel@2 {
+            reg = <2>;
+            zephyr,gain = "ADC_GAIN_1";
+            zephyr,reference = "ADC_REF_INTERNAL";
+            zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+            zephyr,resolution = <24>;
+            zephyr,input-positive = <AD7124_ADC_TEMP_SENSOR>;
+            zephyr,input-negative = <AD7124_ADC_AVSS>;
         };
     };
 };

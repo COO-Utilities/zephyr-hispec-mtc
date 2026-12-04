@@ -19,6 +19,7 @@ replaced in `app/src/main.c`:
 |---|---|
 | `sensor-1` | Penguin PT1000, AD7124 AIN10/AIN9 |
 | `sensor-2` | Penguin PT1000, AD7124 AIN5/AIN6 |
+| `adc-chip` | AD7124 on-chip temperature sensor, in no loop |
 
 | Heater | Type | Limit |
 |---|---|---|
@@ -64,8 +65,8 @@ give `west init` the URL without `.git`.
 
 ## Talking to it
 
-**Serial:** the ST-LINK's USB port at 115200 baud carries the log and accepts
-commands, one per line: `help`, `loops`, `loop/loop-2/target` to read,
+**Serial:** the ST-LINK's USB port at 115200 baud carries the log, with every
+sensor's temperature every 5 s, and accepts commands, one per line: `help`, `loops`, `loop/loop-2/target` to read,
 `loop/loop-2/target 35` to set. It reads serial commands once the network is
 up and prints their responses while it is connected to the broker.
 

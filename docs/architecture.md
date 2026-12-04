@@ -136,10 +136,10 @@ graph TB
 ```
 
 `config.c` supplies the loops and heaters; `main.c` replaces its sensor list
-with the two Penguins (`configure_penguins()`). The sensors are read through
-the Zephyr ADC API on the devicetree `adi,ad7124-adc` node.
-`lib/sensors/adc_temp_sensor.c` is a separate raw-SPI driver for the AD7124's
-internal temperature sensor, built only with `CONFIG_COO_ADC_TEMP_SENSOR`
+with the two Penguins and the AD7124's on-chip sensor (`configure_sensors()`).
+The sensors are read through the Zephyr ADC API on the devicetree
+`adi,ad7124-adc` node. `lib/sensors/adc_temp_sensor.c` is a separate raw-SPI
+driver for the on-chip sensor, built only with `CONFIG_COO_ADC_TEMP_SENSOR`
 (default `n`), and `app/` does not use it.
 
 `heater_manager` drives a high-power heater only when its config has a
@@ -367,6 +367,7 @@ graph LR
 
     AD7124_CHIP -->|AIN10/AIN9| RTD1[sensor-1<br/>Penguin PT1000]
     AD7124_CHIP -->|AIN5/AIN6| RTD2[sensor-2<br/>Penguin PT1000]
+    AD7124_CHIP -->|on-chip| CHIPT[adc-chip<br/>temperature sensor]
 
     I2C_SCL -.-> TPS_CHIP[TPS55287-Q1 @ 0x74<br/>Buck-Boost Converter]
     I2C_SDA -.-> TPS_CHIP
