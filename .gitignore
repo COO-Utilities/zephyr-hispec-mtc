@@ -16,4 +16,4 @@ __pycache__/
 .idea
 
 # docs
-/doc/_build*
+/docs/_build*
