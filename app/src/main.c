@@ -79,8 +79,6 @@ static bool alarm_triggered = false;
 
 /* ========== Sensor Thread ========== */
 
-#define TEMPERATURE_LOG_PERIOD_MS 5000
-
 static void log_temperatures(void)
 {
     char line[160] = "";
@@ -109,18 +107,13 @@ void sensor_thread_entry(void *p1, void *p2, void *p3)
 
     LOG_INF("Sensor thread started (period: 500ms)");
 
-    int64_t next_log_ms = 0;
-
     while (system_running) {
         int ret = sensor_manager_read_all();
         if (ret != 0) {
             LOG_WRN("Sensor read errors: %d", -ret);
         }
 
-        if (k_uptime_get() >= next_log_ms) {
-            log_temperatures();
-            next_log_ms = k_uptime_get() + TEMPERATURE_LOG_PERIOD_MS;
-        }
+        log_temperatures();
 
         k_sleep(K_MSEC(500));  /* 2 Hz - matches control loop */
     }
