@@ -19,31 +19,61 @@
 #include "../../lib/control/control_loop.h"
 #include "mqtt_interface.h"
 
-/* Two Penguin PT1000s, 4-wire ratiometric; see demo/penguin_rtd for the wiring.
- * Named sensor-1/sensor-2 to match the default control loops (prototype). */
-static const struct adc_dt_spec penguin_spec[] = {
-	ADC_DT_SPEC_GET_BY_IDX(DT_ALIAS(penguins), 0),
-	ADC_DT_SPEC_GET_BY_IDX(DT_ALIAS(penguins), 1),
+/* RTDs come from the hispec,pt-rtd devicetree nodes, the on-chip sensor from zephyr,user */
+#define RTD_SPEC(node) ADC_DT_SPEC_GET(node),
+#define RTD_PARAMS(node)                                                                      \
+	{                                                                                      \
+		.id = DT_PROP(node, sensor_id),                                                \
+		.r0_ohms = DT_PROP(node, r0_ohms),                                             \
+		.reference_milliohms = DT_PROP(node, reference_milliohms),                     \
+		.offset_millikelvin = DT_PROP(node, offset_millikelvin),                       \
+		.gain_error_ppm = DT_PROP(node, gain_error_ppm),                               \
+	},
+
+struct rtd_params {
+	const char *id;
+	int32_t r0_ohms;
+	int32_t reference_milliohms;
+	int32_t offset_millikelvin;
+	int32_t gain_error_ppm;
 };
 
-static const struct adc_dt_spec adc_chip_spec = ADC_DT_SPEC_GET_BY_IDX(DT_ALIAS(penguins), 2);
+static const struct adc_dt_spec rtd_spec[] = {DT_FOREACH_STATUS_OKAY(hispec_pt_rtd, RTD_SPEC)};
+static const struct rtd_params rtd_params[] = {
+	DT_FOREACH_STATUS_OKAY(hispec_pt_rtd, RTD_PARAMS)};
+
+static const struct adc_dt_spec adc_chip_spec = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user),
+									 adc_chip);
+
+#define PPM 1000000
+#define MILLI 1000.0f
+
+/* ADC_GAIN_n as the integer n */
+static int pga_gain(const struct adc_dt_spec *spec)
+{
+	int32_t value = PPM;
+
+	adc_gain_invert(spec->channel_cfg.gain, &value);
+	return PPM / value;
+}
 
 static void configure_sensors(thermal_config_t *config)
 {
-	static const char *const ids[] = { "sensor-1", "sensor-2" };
+	BUILD_ASSERT(ARRAY_SIZE(rtd_spec) < MAX_SENSORS, "too many hispec,pt-rtd nodes");
 
-	config->number_of_sensors = 2;
-	for (int i = 0; i < 2; i++) {
-		sensor_config_t *s = &config->sensors[i];
+	config->number_of_sensors = 0;
+	for (size_t i = 0; i < ARRAY_SIZE(rtd_spec); i++) {
+		sensor_config_t *s = &config->sensors[config->number_of_sensors++];
 
-		strncpy(s->id, ids[i], MAX_ID_LENGTH - 1);
+		strncpy(s->id, rtd_params[i].id, MAX_ID_LENGTH - 1);
 		s->type = SENSOR_TYPE_P_RTD;
-		s->nominal_resistance = 1000.0f;
-		s->temperature_coefficient = 3850.0f;
-		s->reference_resistance = 10200.0f;   /* 2 * R1; both IOUT share it */
-		s->adc_gain = 1;
+		s->nominal_resistance = (float)rtd_params[i].r0_ohms;
+		s->reference_resistance = (float)rtd_params[i].reference_milliohms / MILLI;
+		s->offset_kelvin = (float)rtd_params[i].offset_millikelvin / MILLI;
+		s->gain_error = (float)rtd_params[i].gain_error_ppm / PPM;
+		s->adc_gain = pga_gain(&rtd_spec[i]);
 		s->adc_resolution = 24;
-		s->driver_data = &penguin_spec[i];
+		s->driver_data = &rtd_spec[i];
 		s->enabled = true;
 	}
 
@@ -63,12 +93,18 @@ LOG_MODULE_REGISTER(main_app, LOG_LEVEL_INF);
 #define SENSOR_STACK_SIZE 2048
 #define CONTROL_STACK_SIZE 4096
 #define SUPERVISOR_STACK_SIZE 2048
+#define MAX_SENSOR_ADCS 4
+#define SENSOR_PERIOD_MS 1000
 
-K_THREAD_STACK_DEFINE(sensor_stack, SENSOR_STACK_SIZE);
+K_THREAD_STACK_ARRAY_DEFINE(sensor_stacks, MAX_SENSOR_ADCS, SENSOR_STACK_SIZE);
 K_THREAD_STACK_DEFINE(control_stack, CONTROL_STACK_SIZE);
 
-struct k_thread sensor_thread;
+struct k_thread sensor_threads[MAX_SENSOR_ADCS];
 struct k_thread control_thread;
+
+/* One sensor thread per ADC, so ADCs convert in parallel */
+static const struct device *sensor_adcs[MAX_SENSOR_ADCS];
+static int num_sensor_adcs;
 
 /* Global configuration */
 static thermal_config_t *g_config = NULL;
@@ -101,24 +137,51 @@ static void log_temperatures(void)
 
 void sensor_thread_entry(void *p1, void *p2, void *p3)
 {
-    ARG_UNUSED(p1);
-    ARG_UNUSED(p2);
+    const struct device *adc = p1;
+    bool logs = (uintptr_t)p2 == 0;
     ARG_UNUSED(p3);
 
-    LOG_INF("Sensor thread started (period: 500ms)");
+    LOG_INF("Sensor thread for %s started (period: %d ms)", adc->name, SENSOR_PERIOD_MS);
+
+    int64_t next = k_uptime_get();
 
     while (system_running) {
-        int ret = sensor_manager_read_all();
+        int ret = sensor_manager_read_device(adc);
         if (ret != 0) {
-            LOG_WRN("Sensor read errors: %d", -ret);
+            LOG_WRN("Sensor read errors on %s: %d", adc->name, -ret);
         }
 
-        log_temperatures();
+        /* The first thread logs every sensor's latest reading once per period */
+        if (logs) {
+            log_temperatures();
+        }
 
-        k_sleep(K_MSEC(500));  /* 2 Hz - matches control loop */
+        next += SENSOR_PERIOD_MS;
+        k_sleep(K_TIMEOUT_ABS_MS(next));
     }
 
     LOG_INF("Sensor thread exiting");
+}
+
+static void collect_sensor_adcs(const thermal_config_t *config)
+{
+    for (int i = 0; i < config->number_of_sensors; i++) {
+        const struct adc_dt_spec *spec = config->sensors[i].driver_data;
+        bool known = false;
+
+        for (int j = 0; spec != NULL && j < num_sensor_adcs; j++) {
+            known = known || sensor_adcs[j] == spec->dev;
+        }
+        if (spec == NULL || known) {
+            continue;
+        }
+        if (num_sensor_adcs == MAX_SENSOR_ADCS) {
+            LOG_ERR("More than %d sensor ADCs; %s is not read", MAX_SENSOR_ADCS,
+                    spec->dev->name);
+            continue;
+        }
+        sensor_adcs[num_sensor_adcs++] = spec->dev;
+    }
 }
 
 /* ========== Control Thread ========== */
@@ -251,13 +314,16 @@ int main(void)
 
     LOG_INF("Creating worker threads...");
 
-    k_thread_create(&sensor_thread, sensor_stack,
-                    K_THREAD_STACK_SIZEOF(sensor_stack),
-                    sensor_thread_entry, NULL, NULL, NULL,
-                    5,  /* Priority 5 (high) */
-                    0, K_NO_WAIT);
+    collect_sensor_adcs(g_config);
+    for (int i = 0; i < num_sensor_adcs; i++) {
+        k_thread_create(&sensor_threads[i], sensor_stacks[i],
+                        K_THREAD_STACK_SIZEOF(sensor_stacks[i]),
+                        sensor_thread_entry, (void *)sensor_adcs[i], (void *)(uintptr_t)i, NULL,
+                        5,  /* Priority 5 (high) */
+                        0, K_NO_WAIT);
 
-    k_thread_name_set(&sensor_thread, "sensor");
+        k_thread_name_set(&sensor_threads[i], "sensor");
+    }
 
     k_thread_create(&control_thread, control_stack,
                     K_THREAD_STACK_SIZEOF(control_stack),
@@ -301,7 +367,9 @@ int main(void)
     heater_manager_emergency_stop();
 
     /* Wait for threads to exit */
-    k_thread_join(&sensor_thread, K_FOREVER);
+    for (int i = 0; i < num_sensor_adcs; i++) {
+        k_thread_join(&sensor_threads[i], K_FOREVER);
+    }
     k_thread_join(&control_thread, K_FOREVER);
 
     LOG_INF("System shutdown complete");

@@ -1,0 +1,10 @@
+config ADC_HISPEC_AD7124
+    bool "AD7124-8 single-conversion RTD driver"
+    default y
+    depends on DT_HAS_HISPEC_AD7124_ENABLED && ADC
+    select SPI
+    select ADC_CONFIGURABLE_INPUTS
+    select ADC_CONFIGURABLE_EXCITATION_CURRENT_SOURCE_PIN
+    help
+      AD7124-8 driver that converts one channel at a time with only that
+      channel's excitation current on.

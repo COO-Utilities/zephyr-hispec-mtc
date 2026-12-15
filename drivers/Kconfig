@@ -4,4 +4,8 @@ if REGULATOR
 rsource "regulator/Kconfig"
 endif
 
+if ADC
+rsource "adc/Kconfig"
+endif
+
 endmenu

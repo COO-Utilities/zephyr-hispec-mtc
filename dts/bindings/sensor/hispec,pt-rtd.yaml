@@ -1,0 +1,35 @@
+description: |
+  Platinum RTD read ratiometrically through an ADC channel, converted with
+  Callendar-Van Dusen and a per-sensor two-point calibration:
+  T = T_cvd * (1 + gain-error-ppm / 1e6) + offset-millikelvin / 1000.
+
+compatible: "hispec,pt-rtd"
+
+properties:
+  sensor-id:
+    type: string
+    required: true
+    description: Sensor ID used in logs and commands.
+
+  io-channels:
+    type: phandle-array
+    required: true
+    description: ADC channel the RTD is read on.
+
+  r0-ohms:
+    type: int
+    default: 1000
+    description: Resistance at 0 °C.
+
+  reference-milliohms:
+    type: int
+    required: true
+    description: Reference resistor the excitation current returns through.
+
+  offset-millikelvin:
+    type: int
+    default: 0
+
+  gain-error-ppm:
+    type: int
+    default: 0
