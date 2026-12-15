@@ -1,15 +1,28 @@
-/* Two Penguin PT1000s, 4-wire ratiometric on the AD7124 (Zephyr driver path).
- * Excitation IOUT0 on each I+ pin, sensed differentially on V+/V-, external
- * REFIN1 across the 5.1k reference. */
+/* Two Penguin PT1000s, 4-wire ratiometric on the AD7124: 250 uA on each I+ pin,
+ * one RTD excited at a time, sensed differentially on V+/V-, external REFIN1
+ * across the 5.1k reference. Add an RTD with a channel and a hispec,pt-rtd node. */
 #include <zephyr/dt-bindings/adc/ad7124-adc.h>
 
 / {
-    aliases {
-        penguins = &penguins_node;
+    zephyr,user {
+        io-channels = <&ad7124 2>;
+        io-channel-names = "adc_chip";
     };
 
-    penguins_node: zephyr,user {
-        io-channels = <&ad7124 0>, <&ad7124 1>, <&ad7124 2>;
+    rtds {
+        sensor-1 {
+            compatible = "hispec,pt-rtd";
+            sensor-id = "sensor-1";
+            io-channels = <&ad7124 0>;
+            reference-milliohms = <5100000>;
+        };
+
+        sensor-2 {
+            compatible = "hispec,pt-rtd";
+            sensor-id = "sensor-2";
+            io-channels = <&ad7124 1>;
+            reference-milliohms = <5100000>;
+        };
     };
 };
 
@@ -20,13 +33,9 @@
     cs-gpios = <&gpiod 14 GPIO_ACTIVE_LOW>;
 
     ad7124: ad7124@0 {
-        compatible = "adi,ad7124-adc";
+        compatible = "hispec,ad7124";
         reg = <0>;
         spi-max-frequency = <1000000>;
-        active-device = <1>;
-        reference-enable;
-        refbuf-enable-mask = <0x3>;
-        inbuf-enable-mask = <0x3>;
         #address-cells = <1>;
         #size-cells = <0>;
         #io-channel-cells = <1>;

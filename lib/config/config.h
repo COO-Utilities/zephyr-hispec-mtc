@@ -119,6 +119,8 @@ typedef struct {
     float temperature_coefficient;    // dR/dT or dV/dT
     float reference_resistance;
     float nominal_resistance;
+    float offset_kelvin;              // Calibration offset added after conversion
+    float gain_error;                 // Calibration gain error, 0 for none
     int adc_gain;
     int adc_resolution;
     char calibration_file[MAX_PATH_LENGTH];

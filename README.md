@@ -13,7 +13,8 @@ architecture, the MQTT interface (ICD), and the hardware. Build it with
 ## Current defaults
 
 `app/` builds this configuration from `lib/config/config.c`, with the sensors
-replaced in `app/src/main.c`:
+taken from the `hispec,pt-rtd` nodes in `app/boards/nucleo_h563zi.overlay`
+(see [Hardware](docs/hardware.md)):
 
 | Sensor | Input |
 |---|---|

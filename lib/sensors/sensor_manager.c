@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/adc.h>
+#include <math.h>
 #include <string.h>
 
 LOG_MODULE_REGISTER(sensor_manager, LOG_LEVEL_INF);
@@ -69,88 +70,91 @@ int sensor_manager_init(const thermal_config_t *config)
     return 0;
 }
 
-int sensor_manager_read_all(void)
+/* IEC 60751 Callendar-Van Dusen coefficients; the C term below 0 °C adds under 1 mK above -20 °C */
+#define CVD_A 3.9083e-3f
+#define CVD_B -5.775e-7f
+#define AD7124_BIPOLAR_ZERO 8388608.0f  /* 2^23: offset-binary code of 0 V */
+
+static float rtd_celsius(const sensor_config_t *sensor, int32_t code)
 {
-    int errors = 0;
+    float ratio = ((float)(uint32_t)code - AD7124_BIPOLAR_ZERO) / AD7124_BIPOLAR_ZERO;
+    float r_rtd = ratio * sensor->reference_resistance / (float)sensor->adc_gain;
+    float r_ratio = r_rtd / sensor->nominal_resistance;
+    float cvd = (-CVD_A + sqrtf(CVD_A * CVD_A - 4.0f * CVD_B * (1.0f - r_ratio))) / (2.0f * CVD_B);
 
-    k_mutex_lock(&sensor_mutex, K_FOREVER);
+    LOG_DBG("Sensor %s: raw %d, %.3f Ohm, %.3f C", sensor->id, code, (double)r_rtd, (double)cvd);
+    return cvd * (1.0f + sensor->gain_error) + sensor->offset_kelvin;
+}
 
-    for (int i = 0; i < num_sensors; i++) {
-        if (!config_ptr->sensors[i].enabled) {
-            continue;
-        }
+static float internal_temp_celsius(int32_t code)
+{
+    /* AD7124 on-chip sensor: 13584 codes per K above 0x800000, gain 1, internal reference */
+    return ((float)((uint32_t)code & 0xFFFFFF) - AD7124_BIPOLAR_ZERO) / 13584.0f - 272.5f;
+}
 
-        const char *sensor_id = config_ptr->sensors[i].id;
-        float temp_k = 0.0f;
-        int ret = -1;
+/* Convert one sensor outside the cache lock, so sensors on other ADCs read in parallel */
+static int read_sensor(int i)
+{
+    const sensor_config_t *sensor = &config_ptr->sensors[i];
+    const struct adc_dt_spec *adc = (const struct adc_dt_spec *)sensor->driver_data;
+    float temp_c = 0.0f;
+    int ret = -1;
 
-        const struct adc_dt_spec *adc = (const struct adc_dt_spec *)config_ptr->sensors[i].driver_data;
+    if (adc != NULL) {
+        int32_t buf;
+        struct adc_sequence sequence = {
+            .buffer = &buf,
+            .buffer_size = sizeof(buf),
+        };
 
-        /* Read from ADC if configured */
-        if (adc != NULL) {
-            int32_t buf;
-            struct adc_sequence sequence = {
-                .buffer = &buf,
-                .buffer_size = sizeof(buf),
-            };
-
-            adc_sequence_init_dt(adc, &sequence);
-
-            ret = adc_read_dt(adc, &sequence);
-            if (ret == 0) {
-                if (config_ptr->sensors[i].type == SENSOR_TYPE_INTERNAL_TEMP) {
-                        /* 
-                        * Convert raw ADC code to temperature.
-                        * AD7124 Internal Temp Sensor formula:
-                        * Temp(C) = ((Code - 0x800000) / 13584) - 272.5
-                        * Code is 24-bit unipolar (0 to 2^24-1) effectively in bipolar mode context from previous driver
-                        * but Zephyr AD7124 likely returns 32-bit signed or unsigned.
-                        * Let's assume the raw value is what we expect. 
-                        * NOTE: If using differential mode, Zephyr might return signed value centered at 0?
-                        * But overlay says bipolar?
-                        * Let's stick to the formula from the manual driver which expected 0x800000 offset for 0V?
-                        * Actually, let's treat 'buf' as the raw code.
-                        */
-                        
-                        /* 
-                        * Note: The previous manual driver was bit-banging and knew exactly what it got.
-                        * The Zephyr AD7124 driver might do some processing. 
-                        * For now, applying the same formula.
-                        */
-                    float temp_c = ((float)((uint32_t)buf & 0xFFFFFF) - 8388608.0f) / 13584.0f - 272.5f;
-                    temp_k = temp_c + 273.15f;
-                } else if (config_ptr->sensors[i].type == SENSOR_TYPE_P_RTD) {
-                    float rtd_tc = config_ptr->sensors[i].temperature_coefficient;
-                    float r_ref = config_ptr->sensors[i].reference_resistance;
-                    float r_nom = config_ptr->sensors[i].nominal_resistance;
-                    float gain = (float)config_ptr->sensors[i].adc_gain;
-                    LOG_DBG("Sensor %s: rtd_tc = %f, r_ref = %f, r_nom = %f, gain = %f", config_ptr->sensors[i].id, (double)rtd_tc, (double)r_ref, (double)r_nom, (double)gain);
-                    
-                    int32_t max_count = (1 << (config_ptr->sensors[i].adc_resolution - 1)) - 1;
-
-                    float r_rtd = (((float)(uint32_t)buf - (float)max_count) * r_ref) / (gain * (float)max_count);
-                    float temp_c = (r_rtd - r_nom) / (rtd_tc / r_nom);
-                    temp_k = temp_c + 273.15f;
-                    LOG_DBG("Raw: %d | Res: %.2f Ohms | Temp: %.3f C", buf, (double)r_rtd, (double)temp_c);
-
-                }
-            }
-        }
-
-        if (ret == 0) {
-            sensor_cache[i].reading.temperature_kelvin = temp_k;
-            sensor_cache[i].reading.timestamp_ms = k_uptime_get();
-            sensor_cache[i].reading.status = SENSOR_STATUS_OK;
-            sensor_cache[i].valid = true;
-        } else {
-            sensor_cache[i].reading.status = SENSOR_STATUS_READ_ERROR;
-            sensor_cache[i].valid = false;
-            errors++;
-            LOG_WRN("Failed to read sensor %s: %d", sensor_id, ret);
+        adc_sequence_init_dt(adc, &sequence);
+        ret = adc_read_dt(adc, &sequence);
+        if (ret == 0 && sensor->type == SENSOR_TYPE_INTERNAL_TEMP) {
+            temp_c = internal_temp_celsius(buf);
+        } else if (ret == 0 && sensor->type == SENSOR_TYPE_P_RTD) {
+            temp_c = rtd_celsius(sensor, buf);
         }
     }
 
+    k_mutex_lock(&sensor_mutex, K_FOREVER);
+    if (ret == 0) {
+        sensor_cache[i].reading.temperature_kelvin = temp_c + 273.15f;
+        sensor_cache[i].reading.timestamp_ms = k_uptime_get();
+        sensor_cache[i].reading.status = SENSOR_STATUS_OK;
+        sensor_cache[i].valid = true;
+    } else {
+        sensor_cache[i].reading.status = SENSOR_STATUS_READ_ERROR;
+        sensor_cache[i].valid = false;
+    }
     k_mutex_unlock(&sensor_mutex);
+
+    if (ret != 0) {
+        LOG_WRN("Failed to read sensor %s: %d", sensor->id, ret);
+    }
+    return ret;
+}
+
+int sensor_manager_read_all(void)
+{
+    return sensor_manager_read_device(NULL);
+}
+
+int sensor_manager_read_device(const struct device *adc_dev)
+{
+    int errors = 0;
+
+    for (int i = 0; i < num_sensors; i++) {
+        const struct adc_dt_spec *adc =
+            (const struct adc_dt_spec *)config_ptr->sensors[i].driver_data;
+
+        if (!config_ptr->sensors[i].enabled ||
+            (adc_dev != NULL && (adc == NULL || adc->dev != adc_dev))) {
+            continue;
+        }
+        if (read_sensor(i) != 0) {
+            errors++;
+        }
+    }
 
     return (errors > 0) ? -errors : 0;
 }

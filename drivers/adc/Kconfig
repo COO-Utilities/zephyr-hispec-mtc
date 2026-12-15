@@ -1,0 +1,5 @@
+menu "Custom ADC Drivers"
+
+rsource "hispec_ad7124/Kconfig"
+
+endmenu

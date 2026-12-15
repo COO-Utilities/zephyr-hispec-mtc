@@ -1,0 +1,1 @@
+add_subdirectory(hispec_ad7124)

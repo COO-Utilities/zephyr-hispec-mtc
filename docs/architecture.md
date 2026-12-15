@@ -282,6 +282,8 @@ classDiagram
         +float temperature_coefficient
         +float reference_resistance
         +float nominal_resistance
+        +float offset_kelvin
+        +float gain_error
         +int adc_gain
         +int adc_resolution
         +char calibration_file

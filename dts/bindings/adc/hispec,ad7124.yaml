@@ -1,0 +1,28 @@
+description: |
+  AD7124-8 for ratiometric RTD readout. Each read converts one channel in
+  single-conversion mode with only that channel's zephyr,current-source-pin
+  excitation on. Channels on REFIN1 or REFIN2 run with input and reference
+  buffers; channels default to 30 SPS (sinc4), set per channel with
+  zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_TICKS, sps)>.
+
+compatible: "hispec,ad7124"
+
+include: [adc-controller.yaml, spi-device.yaml]
+
+properties:
+  power-mode:
+    type: int
+    enum: [0, 1, 2]
+    default: 0
+    description: 0 low, 1 mid, 2 full power.
+
+  excitation-settle-us:
+    type: int
+    default: 1000
+    description: Wait between switching an excitation current on and starting the conversion.
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input

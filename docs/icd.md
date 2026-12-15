@@ -863,7 +863,7 @@ fields. Every error is a JSON object with an `error` string:
 
 ### 10.2 Configuration File (Future)
 
-The `thermal_config_t` struct supports a full declarative configuration. Currently defaults are hardcoded in `config.c`, and `app/src/main.c` replaces the sensor list with the two Penguin RTDs. A future JSON or YAML configuration file will allow build-time customization of:
+The `thermal_config_t` struct supports a full declarative configuration. Currently defaults are hardcoded in `config.c`, and `app/src/main.c` builds the sensor list from the `hispec,pt-rtd` devicetree nodes. A future JSON or YAML configuration file will allow build-time customization of:
 
 - Number and IDs of sensors, heaters, and control loops
 - Sensor-to-loop and heater-to-loop assignments
@@ -886,9 +886,9 @@ Wiring, excitation and ADC settings are in [Hardware](hardware.md).
 | Interface        | SPI1 @ 1 MHz       | SPI1 @ 1 MHz       |
 | Resolution       | 24-bit             | 24-bit             |
 | Gain             | 1                  | 1                  |
-| Reference        | External REFIN1, 10.2 kΩ in firmware | External REFIN1, 10.2 kΩ in firmware |
+| Reference        | External REFIN1, R1 5.1 kΩ | External REFIN1, R1 5.1 kΩ |
 | RTD input pins   | AIN10 / AIN9       | AIN5 / AIN6        |
-| Read rate        | One pass, then 500 ms sleep | One pass, then 500 ms sleep |
+| Read rate        | 1 Hz                | 1 Hz                |
 
 ### 11.2 Heaters
 
@@ -914,7 +914,7 @@ Wiring, excitation and ADC settings are in [Hardware](hardware.md).
 
 | Thread         | Priority | Period  | Role                                                     |
 |----------------|----------|---------|----------------------------------------------------------|
-| Sensor         | 5        | 500 ms sleep | Read all sensors, update cache                      |
+| Sensor         | 5        | 1 s     | One per ADC: read its sensors, update cache; the first logs all readings |
 | Control        | 7        | 500 ms sleep | Run all PID loops, distribute heater power          |
 | mqtt           | 8        | 20 ms loop | Serial polling, broker connection, telemetry publish, response publishing, queueing requests |
 | cmd_exec       | 8        | event   | Run command handlers from the request queue              |

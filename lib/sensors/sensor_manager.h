@@ -8,6 +8,7 @@
 
 #include "../config/config.h"
 #include <stdint.h>
+#include <zephyr/device.h>
 
 /**
  * Sensor reading status
@@ -42,6 +43,14 @@ int sensor_manager_init(const thermal_config_t *config);
  * @return 0 on success, negative if any sensor failed
  */
 int sensor_manager_read_all(void);
+
+/**
+ * Read the enabled sensors on one ADC
+ * Called periodically by that ADC's sensor thread
+ * @param adc_dev ADC device, or NULL for every sensor
+ * @return 0 on success, negative if any sensor failed
+ */
+int sensor_manager_read_device(const struct device *adc_dev);
 
 /**
  * Get latest reading for a specific sensor
